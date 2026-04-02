@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IRRA - ESTACIÓN MAESTRA v5.4</title>
+    <style>
+        :root { --neon: #00ffcc; --violet: #a020f0; --bg: #0a0a0a; --panel: #161616; }
+        body { font-family: 'Courier New', Courier, monospace; background: var(--bg); color: #e0e0e0; margin: 0; padding: 10px; display: flex; justify-content: center; }
+        .main-grid { display: grid; grid-template-columns: 280px 320px 1fr; gap: 15px; max-width: 1500px; width: 100%; }
+
+        .col-left { background: #000; border: 2px solid #333; border-radius: 10px; overflow: hidden; height: fit-content; }
+        .col-left img { width: 100%; height: auto; max-height: 500px; object-fit: contain; display: block; background: #111; }
+        .info-box { padding: 15px; font-size: 0.8rem; border-top: 2px solid #333; background: var(--panel); }
+
+        .col-mid { background: var(--panel); padding: 20px; border-radius: 10px; border: 2px solid #333; }
+        textarea { width: 100%; height: 80px; background: #000; color: #0f0; border: 1px solid #444; padding: 10px; box-sizing: border-box; margin-bottom: 15px; font-family: inherit; resize: vertical; }
+
+        .btn-group { display: flex; flex-direction: column; gap: 8px; }
+        .btn { padding: 12px; border: none; border-radius: 4px; cursor: pointer; color: white; font-weight: bold; font-size: 0.7rem; text-transform: uppercase; text-align: left; transition: opacity 0.2s; }
+        .btn:hover { opacity: 0.85; }
+        .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+        .m-1 { background: #2e7d32; border-left: 5px solid #aefb6a; }
+        .m-2 { background: #1565c0; border-left: 5px solid #00e5ff; }
+        .m-3 { background: #6a1b9a; border-left: 5px solid #ce93d8; }
+
+        select { width: 100%; margin-top: 15px; background: #222; color: #fff; padding: 8px; border: 1px solid #444; border-radius: 4px; font-family: inherit; }
+
+        .col-right { background: #000; border: 2px solid #333; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 550px; position: relative; padding: 20px; box-sizing: border-box; }
+        #res-img { max-width: 95%; max-height: 80vh; display: none; border: 1px solid #444; border-radius: 6px; }
+        .loader { width: 40px; height: 40px; border: 4px solid #111; border-top: 4px solid var(--neon); border-radius: 50%; animation: spin 1s linear infinite; display: none; }
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+        #status { font-size: 0.75rem; margin-top: 15px; color: var(--neon); text-align: center; max-width: 300px; line-height: 1.5; }
+        #status.error { color: #ff5252; }
+
+        .download-btn { display: none; margin-top: 12px; padding: 8px 18px; background: #1a1a1a; border: 1px solid var(--neon); color: var(--neon); border-radius: 4px; cursor: pointer; font-size: 0.7rem; font-family: inherit; text-transform: uppercase; }
+        .download-btn:hover { background: #002a22; }
+
+        @media (max-width: 800px) {
+            .main-grid { grid-template-columns: 1fr; }
+            .col-left { display: none; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="main-grid">
+    <div class="col-left">
+        <img src="portada1.jpg" onerror="this.style.display='none'">
+        <div class="info-box">
+            <strong style="color:var(--neon)">ESTADO:</strong> ONLINE<br>
+            <strong style="color:var(--neon)">NIVEL:</strong> ADMINISTRADOR<br>
+            <strong style="color:var(--neon)">SISTEMA:</strong> v5.4 FIXED
+        </div>
+    </div>
+
+    <div class="col-mid">
+        <h3 style="color:var(--neon); text-align:center; margin-top:0;">⬡ CONSOLA ⬡</h3>
+        <textarea id="prompt" placeholder="Describe la imagen que quieres generar..."></textarea>
+        <div class="btn-group">
+            <button class="btn m-1" onclick="draw('turbo')">⚡ MOTOR A — RÁPIDO (turbo)</button>
+            <button class="btn m-2" onclick="draw('flux')">✦ MOTOR B — CALIDAD (flux)</button>
+            <button class="btn m-3" onclick="draw('flux-realism')">◈ MOTOR C — REALISMO (flux-realism)</button>
+        </div>
+        <select id="size">
+            <option value="1024x1024">CUADRADO — 1024×1024</option>
+            <option value="1280x720">HORIZONTAL — 1280×720</option>
+            <option value="720x1280">VERTICAL — 720×1280</option>
+        </select>
+    </div>
+
+    <div class="col-right">
+        <div id="loader" class="loader"></div>
+        <div id="status">SISTEMA PREPARADO</div>
+        <img id="res-img" alt="Imagen generada">
+        <button class="download-btn" id="dl-btn" onclick="download()">⬇ DESCARGAR IMAGEN</button>
+    </div>
+</div>
+
+<script>
+    let currentUrl = '';
+
+    function setLoading(on) {
+        const btns = document.querySelectorAll('.btn');
+        document.getElementById('loader').style.display = on ? 'block' : 'none';
+        btns.forEach(b => b.disabled = on);
+    }
+
+    function setStatus(msg, isError = false) {
+        const el = document.getElementById('status');
+        el.textContent = msg;
+        el.className = isError ? 'error' : '';
+    }
+
+    function draw(engine) {
+        const prompt = document.getElementById('prompt').value.trim();
+        if (!prompt) {
+            setStatus('>> Escribe una descripción primero.', true);
+            return;
+        }
+
+        const [width, height] = document.getElementById('size').value.split('x');
+        const seed = Math.floor(Math.random() * 99999);
+
+        // Modelos válidos en Pollinations
+        const modelMap = {
+            'turbo': 'turbo',
+            'flux': 'flux',
+            'flux-realism': 'flux-realism'
+        };
+        const model = modelMap[engine] || 'flux';
+
+        const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${width}&height=${height}&model=${model}&seed=${seed}&nologo=true`;
+        currentUrl = url;
+
+        setLoading(true);
+        setStatus(`>> GENERANDO CON ${engine.toUpperCase()}...\nEsto puede tardar unos segundos.`);
+        document.getElementById('res-img').style.display = 'none';
+        document.getElementById('dl-btn').style.display = 'none';
+
+        // Usamos fetch para detectar errores HTTP reales
+        fetch(url)
+            .then(res => {
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                return res.blob();
+            })
+            .then(blob => {
+                const objUrl = URL.createObjectURL(blob);
+                const img = document.getElementById('res-img');
+                img.onload = () => {
+                    setLoading(false);
+                    setStatus('>> GENERACIÓN EXITOSA ✓');
+                    img.style.display = 'block';
+                    document.getElementById('dl-btn').style.display = 'inline-block';
+                };
+                img.src = objUrl;
+                currentUrl = objUrl;
+            })
+            .catch(err => {
+                setLoading(false);
+                setStatus(`>> ERROR: ${err.message}\nPrueba otro motor o cambia el prompt.`, true);
+            });
+    }
+
+    function download() {
+        const a = document.createElement('a');
+        a.href = currentUrl;
+        a.download = `irra_${Date.now()}.png`;
+        a.click();
+    }
+</script>
+</body>
+</html>
